@@ -15,12 +15,13 @@ from pydantic import ValidationError
 
 from .network import public_ip
 from .filing import BatchMove, CreateFolder
+from .updates import CheckUpdates
 from .mail import AttachmentRef, Compose, Draft, Flags, Folder, Mailbox, MailError, MessageRef, Move, Search, default_hosts, size_limit
 
 MODELS = {"list_folders": None, "search_emails": Search, "read_email": MessageRef,
           "download_attachment": AttachmentRef, "send_email": Compose, "save_draft": Draft,
           "set_flags": Flags, "move_email": Move, "folder_info": Folder, "create_folder": CreateFolder,
-          "move_emails": BatchMove}
+          "move_emails": BatchMove, "check_updates": CheckUpdates}
 WRITES = {"send_email", "save_draft", "set_flags", "move_email", "create_folder", "move_emails"}
 
 

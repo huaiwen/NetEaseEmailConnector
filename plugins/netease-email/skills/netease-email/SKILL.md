@@ -42,7 +42,9 @@ printf '%s' '{"folder":"INBOX","limit":5}' | netease-email-connector call search
 
 For arbitrary user text, construct JSON with a JSON encoder and pass it via subprocess stdin or a protected temporary file. Never interpolate email text into executable shell code. CLI output contains private mail; return only what the user's request needs.
 
-- Carry `folder`, `uid`, `uidvalidity` from search results into read/flag/move requests. Never guess references; search the destination after moving.
+- For new arrivals, if available, call `check_updates` with `{"request":{}}` first. Stop on `changed=false`. The first probe sets a baseline. Explicit history, search and unread requests still use `search_emails`. Pass `refresh=true` for an immediate check.
+- Use only the returned headers unless a particular message needs a body. On `reset=true`, reconcile the relevant period with `search_emails` first. After successfully processing the entire page, call `check_updates` again with the same folder and the returned `ack`, even on the last page. Repeat until unchanged. Never confirm a failed page or interpret an error as no mail. This advances local progress only.
+- Carry `folder`, `uid`, `uidvalidity` from tool results into read/flag/move requests. Never guess references. Search the destination after moving.
 - Check the actual tool schemas. Version 0.3.0 includes `folder_info`, `create_folder` and `move_emails`. Use a single leaf name and optional existing parent. For authorized batches use 1–50 unique UIDs in one source folder, the source UIDVALIDITY, and the destination path and UIDVALIDITY from folder_info. Verify the returned mapping. If a move is uncertain, check both folders before taking any further action. Do not replay a partial copy.
 - Use server folders and standard read/star flags. Do not emulate NetEase labels or inbox rules on local disk.
 - Continue `next_before_uid` pagination even if a scan page contains no matching messages. Report the scanned scope; check `body_truncated` before summarizing long messages.

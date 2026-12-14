@@ -271,7 +271,9 @@ class InstallCheck(unittest.TestCase):
             with patch.dict(os.environ, {}, clear=True), patch("netease_email.cli.Mailbox") as mailbox:
                 with redirect_stdout(io.StringIO()) as out:
                     main(["tools"])
-                self.assertEqual(len(json.loads(out.getvalue())), 11)
+                tools = json.loads(out.getvalue())
+                self.assertEqual(len(tools), 12)
+                self.assertFalse(tools["check_updates"]["write"])
                 mailbox.assert_not_called()
                 with redirect_stdout(io.StringIO()) as out:
                     main(["--env-file", str(path), "mcp-config"])
@@ -292,11 +294,12 @@ class InstallCheck(unittest.TestCase):
                 # Actual installed console transport; no API token required for local stdio.
                 env = {k: v for k, v in os.environ.items()
                        if k not in values and k not in {"CONNECTOR_API_TOKEN", "IMAP_HOST", "SMTP_HOST", "PUBLIC_BASE_URL"}}
+                env["MAIL_POLL_SECONDS"] = "0"
                 params = StdioServerParameters(command=config["command"], args=config["args"], env=env)
                 async with stdio_client(params) as (reader, writer):
                     async with ClientSession(reader, writer) as session:
                         await session.initialize()
-                        self.assertEqual(len((await session.list_tools()).tools), 11)
+                        self.assertEqual({t.name for t in (await session.list_tools()).tools}, set(tools))
                         response = await session.call_tool("send_email", {"request": {
                             "to": ["fake@example.com"], "subject": "offline", "text": "never sent"}})
                         self.assertTrue(response.isError)

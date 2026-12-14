@@ -348,6 +348,7 @@ name = "netease-email-connector"
 version = "0.3.0"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "fastapi" },
     { name = "mcp" },
     { name = "python-dotenv" },
@@ -361,6 +362,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4,<5" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "mcp", specifier = ">=1.26,<2" },
     { name = "python-dotenv", specifier = ">=1,<2" },

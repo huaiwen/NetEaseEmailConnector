@@ -15,6 +15,7 @@ from email.message import EmailMessage
 from email.parser import BytesParser
 from email.utils import format_datetime, make_msgid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -238,6 +239,10 @@ class Mailbox:
             raise ValueError("MAIL_DNS_FALLBACK must be true or false")
         self.dns_fallback = fallback == "true"
         self.doh_endpoints = parse_doh_endpoints(config.get("MAIL_DOH_ENDPOINTS"))
+        self.poll_seconds = int(config.get("MAIL_POLL_SECONDS", "0"))
+        if self.poll_seconds != 0 and not 60 <= self.poll_seconds <= 86400:
+            raise ValueError("MAIL_POLL_SECONDS must be 0 or between 60 and 86400")
+        self.state_dir = config.get("MAIL_STATE_DIR") or Path.home() / ".local/state/netease-email-connector"
 
     def writable(self):
         if self.read_only:
@@ -260,9 +265,12 @@ class Mailbox:
             if folder is not None:
                 checked(client.select(quote(encode_folder(folder)), readonly=not write), "SELECT")
                 values = client.response("UIDVALIDITY")[1]
-                validity = int(values[0]) if values and values[0] else 0
-                if not validity:
+                raw = values[0] if values else None
+                if not raw:
                     raise MailError("Server omitted UIDVALIDITY")
+                if not isinstance(raw, bytes) or not re.fullmatch(rb"[1-9][0-9]{0,9}", raw) or int(raw) > 4294967295:
+                    raise MailError("Invalid server UIDVALIDITY")
+                validity = int(raw)
                 if uidvalidity is not None and validity != uidvalidity:
                     raise MailError("Mailbox UIDVALIDITY changed; search again before using this reference")
                 client.mailbox_uidvalidity = validity
@@ -301,6 +309,10 @@ class Mailbox:
         from .filing import folder_info
         return folder_info(self, request)
 
+    def check_updates(self, request):
+        from .updates import check_updates
+        return check_updates(self, request)
+
     def create_folder(self, request):
         from .filing import create_folder
         return create_folder(self, request)
@@ -328,8 +340,9 @@ class Mailbox:
                 result.append({"name": decode_folder(raw), "flags": match[1].decode("ascii").split()})
             return {"folders": result}
 
-    def fetch_headers(self, client, uids):
-        items = "(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID REPLY-TO REFERENCES)])"
+    def fetch_headers(self, client, uids, *, brief=False):
+        fields = "FROM SUBJECT" if brief else "FROM TO CC SUBJECT DATE MESSAGE-ID REPLY-TO REFERENCES"
+        items = f"(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS ({fields})])"
         data = checked(client.uid("FETCH", ",".join(map(str, uids)), items), "FETCH")
         result = {}
         for pair in data:

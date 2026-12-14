@@ -43,7 +43,7 @@ jobs:
           (Path(os.environ["RUNNER_TEMP"]) / "release-notes.md").write_text(notes + "\n")
           PY
       - run: uv sync --locked
-      - run: uv run --locked python -m unittest -v test_connector test_install test_filing
+      - run: uv run --locked python -m unittest -v test_connector test_install test_filing test_updates
       - name: Build distribution archives
         run: |
           uv build

@@ -1,5 +1,10 @@
 # Changelog
 
+## 未发布
+
+- 新增 `check_updates`，CLI、MCP 和 HTTP 共用本地进度。没有新邮件时只返回 `{"changed":false}`，有新邮件时每页最多返回 5 封的发件人、主题和引用。处理完成后用 `ack` 确认，不改变邮箱已读状态。
+- `MAIL_POLL_SECONDS=300` 可让运行中的 MCP 或 HTTP 服务每 5 分钟只读检查收件箱的 UID。默认关闭。轮询不获取邮件头、正文或附件。
+
 ## v0.3.0 — 2026-12-14
 
 - CLI、MCP 和 HTTP 现在提供 11 个工具。`folder_info` 用只读 UID 查询核对总数和未读数，若与服务器缓存不同会同时返回缓存值。

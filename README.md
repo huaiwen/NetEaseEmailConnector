@@ -50,12 +50,13 @@ netease-email-connector tools
 
 `tools` 输出全部工具的 JSON 参数结构，不需要邮箱凭据。CLI 从标准输入读取 JSON；HTTP 把同一个 JSON 对象直接作为请求体，MCP 则包成 `{"request": {...}}`。`list_folders` 没有参数：CLI 可不传输入，HTTP 无需请求体，MCP 参数为 `{}`。
 
-v0.3.0 提供 11 个操作，包含 5 项读取和 6 项写入。使用 `netease-email-connector tools` 可以检查本机可用的工具。
+当前源码提供 12 个操作。已发布的 v0.3.0 和固定该版本的插件仍有 11 个操作，不含 [新邮件检查](#只检查新邮件)。使用 `netease-email-connector tools` 可以检查本机可用的工具。
 
 | 工具 | 操作 | 是否写入邮箱 |
 | --- | --- | --- |
 | `list_folders` | 列出文件夹及其标志，用实际返回的名称选择草稿箱、垃圾箱等 | 否 |
 | `folder_info` | 查询邮件数、未读数、UIDVALIDITY、UIDNEXT 和服务器的 UIDPLUS、MOVE 能力 | 否 |
+| `check_updates` | 增量检查新邮件，按需返回简短邮件头，确认进度只写本机 | 否 |
 | `search_emails` | 在指定文件夹按主题、发件人、收件人或全文搜索，支持日期、未读和分页 | 否 |
 | `read_email` | 读取正文、主题等邮件头字段及附件列表，不改变已读状态；HTML 不会渲染 | 否 |
 | `download_attachment` | 使用 `read_email` 返回的 `attachment_id` 取得 Base64 数据 | 否 |
@@ -97,6 +98,27 @@ printf '%s' '{"folder":"科研工作/审稿"}' |
 
 调用 CLI 写操作还需加 `--confirm-write`（例如 `netease-email-connector call send_email --confirm-write`）。这只是调用者声明已取得本次授权，并不是人工审批；服务端 `MAIL_READ_ONLY=true` 时仍拒绝所有写操作。发送成功只表示 SMTP 接受，不代表已送达；部分接受时查看 `refused`，不要重发给已接受的地址。结果不确定时，先按 Message-ID 核查，不要自动重发。
 
+### 只检查新邮件
+
+定时任务先调用 `check_updates`。**没有新信时直接结束**，无需搜索、读正文或下载附件。若希望空闲轮次完全不调用模型，让调度脚本在启动 Agent 前先检查 HTTP 接口或 CLI，只在 `changed=true` 时把结果交给 Agent。由 Agent 发起检查仍会消耗一次模型调用的 token。
+
+从源码启动服务，在配置中设置 `MAIL_POLL_SECONDS=300` 并重启，即可每 5 分钟检查一次 `INBOX`。后台只读取邮件编号，不调用模型。stdio 随客户端进程启动和退出，需要持续轮询时可保持 HTTP 服务运行。默认值 `0` 关闭后台轮询，调用接口时仍可实时检查。单次 CLI 命令不会启动后台服务。
+
+| 入口 | 检查默认收件箱 |
+| --- | --- |
+| MCP | `check_updates`，参数 `{"request":{}}` |
+| HTTP | 带 Bearer 鉴权的 `POST /api/check_updates`，请求体 `{}` |
+| 源码 CLI | `printf '{}' \| uv run python server.py call check_updates` |
+
+1. 首次检查或首次后台轮询以当前最大 UID 为起点，已有邮件不算新信。由接口首次建立起点时返回 `{"changed":false,"initialized":true}`。要查历史邮件或所有未读邮件，直接用 `search_emails`。
+2. 没有新增时返回 `{"changed":false}`。启用轮询后，间隔内可以直接使用上次检查结果。需要立即刷新时传 `{"refresh":true}`。检查失败会报错，不应当作没有新信。
+3. 有新信时返回 `changed=true`、`messages`、`more` 和 `ack`。每页按 UID 从小到大返回最多 5 封，只有 `ref`、发件人前 120 个字符和主题前 160 个字符。需要正文时再用这封信的 `ref` 调用 `read_email`。
+4. **处理完整页后**，将返回的 `ack` 原样传回同一个 `check_updates`，即使 `more=false` 也要确认。该调用会同时检查下一页，直到 `changed=false`。中断时保留未确认的进度，下次可以重取仍在该目录的邮件。若收到 `reset=true`，说明服务器的 UIDVALIDITY 已变化，先用 `search_emails` 核对相关时段，再确认这次重置。
+
+传 `folder` 可以按需检查其他文件夹，确认时也传同一目录。移入该目录的邮件会获得新 UID，标记已读、加星和删除不触发新信提醒。两次检查之间已经移出的邮件可能无法发现。
+
+同一状态目录内，CLI、MCP 和 HTTP 按账号、主机、端口和文件夹共享进度。需要独立消费新邮件的任务应使用不同的 `MAIL_STATE_DIR`。本地 SQLite 文件只保留标识哈希、UID、检查时间和确认状态。删除文件后会重新建立起点。
+
 ## 接入本地助手
 
 ### 通用 MCP 与 Skill
@@ -112,7 +134,7 @@ printf '%s' '{"folder":"科研工作/审稿"}' |
 pi install git:github.com/huaiwen/NetEaseEmailConnector@v0.3.0
 ```
 
-如果希望把 11 个邮件操作作为 MCP 工具加载，安装 [pi-mcp-adapter](https://pi.dev/packages/pi-mcp-adapter)（`pi install npm:pi-mcp-adapter`）并重启：
+如果希望把邮件操作作为 MCP 工具加载，安装 [pi-mcp-adapter](https://pi.dev/packages/pi-mcp-adapter)（`pi install npm:pi-mcp-adapter`）并重启：
 
 - **本地**：用 `mcp-config` 输出的服务条目；若从源码运行，则合并 [stdio 模板](examples/pi-stdio.json)并在启动 Pi 前设置 `NETEASE_CONNECTOR_DIR` 为仓库绝对路径。
 - **远程**：合并 [HTTP 模板](examples/pi-http.json)，从环境提供 `NETEASE_CONNECTOR_URL`（不带尾斜杠或 `/mcp`）和 `CONNECTOR_API_TOKEN`。
@@ -194,6 +216,8 @@ curl --fail-with-body \
 | `NETEASE_EMAIL`、`NETEASE_AUTH_CODE` | 完整邮箱地址及网易客户端授权码，只留在运行连接器的一端 |
 | `CONNECTOR_API_TOKEN` | HTTP API 和远程 MCP 的独立密钥；手动设置时生成至少 32 个无空白 ASCII 字符的随机值 |
 | `MAIL_READ_ONLY` | `true` 拒绝所有写操作；安装向导默认写入 `true`，源码模板和未设置时则为 `false` |
+| `MAIL_POLL_SECONDS` | 默认 `0`，关闭轮询和结果缓存。可设为 60–86400 秒，建议 `300` |
+| `MAIL_STATE_DIR` | `check_updates` 进度目录，默认 `~/.local/state/netease-email-connector`，请使用本机私有可写目录 |
 | `PUBLIC_BASE_URL` | 默认 `http://127.0.0.1:8000`；公网部署使用 HTTPS 源地址 |
 | `IMAP_HOST`、`SMTP_HOST`、`IMAP_PORT`、`SMTP_PORT` | 覆盖服务器和端口；默认 IMAP 993 / SMTP 465，只支持隐式 TLS，不支持 STARTTLS 或明文 |
 | `MAIL_MAX_MESSAGE_MIB`、`MAIL_MAX_ATTACHMENT_MIB` | 整封 MIME 邮件和解码后单个附件的上限，分别默认为 200 MiB，须为正整数 |
@@ -223,7 +247,7 @@ curl --fail-with-body \
 git clone https://github.com/huaiwen/NetEaseEmailConnector.git
 cd NetEaseEmailConnector
 uv sync --locked
-uv run python -m unittest -v test_connector test_install test_filing
+uv run python -m unittest -v test_connector test_install test_filing test_updates
 ```
 
 离线测试模拟 IMAP/SMTP，覆盖邮件操作、配置、HTTP 鉴权和 MCP 协议，不需要真实账号，也不会发送邮件。若要从源码启动服务，复制 [`.env.example`](.env.example) 为 `.env`，设权限为 `0600`，填入上述配置（建议显式启用只读），再运行 `uv run python server.py http` 或 `uv run python server.py stdio`。可用 `uv run python -c 'import secrets; print(secrets.token_urlsafe(32))'` 在本机生成密钥。
@@ -233,6 +257,7 @@ uv run python -m unittest -v test_connector test_install test_filing
 | 路径 | 内容 |
 | --- | --- |
 | [`netease_email/mail.py`](netease_email/mail.py)、[`filing.py`](netease_email/filing.py)、[`network.py`](netease_email/network.py) | 邮件操作、服务器文件夹与批量移动、TLS 与 DNS 回退 |
+| [`netease_email/updates.py`](netease_email/updates.py)、[`test_updates.py`](test_updates.py) | 新邮件检查、本地进度和离线轮询测试 |
 | [`netease_email/cli.py`](netease_email/cli.py)、[`setup_web.py`](netease_email/setup_web.py) | 命令行、配置文件和本机网页向导 |
 | [`netease_email/server.py`](netease_email/server.py)、[`server.py`](server.py) | FastAPI/OpenAPI、MCP SDK 适配及源码启动入口 |
 | [`plugins/`](plugins/)、[`examples/`](examples/) | Skill、插件清单、MCP 和助手配置示例 |

@@ -5,7 +5,7 @@ description = "NetEase IMAP/SMTP tools for GPT Actions, MCP clients and bots"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
-dependencies = ["fastapi>=0.115,<1", "mcp>=1.26,<2", "uvicorn>=0.34,<1", "python-dotenv>=1,<2"]
+dependencies = ["anyio>=4,<5", "fastapi>=0.115,<1", "mcp>=1.26,<2", "uvicorn>=0.34,<1", "python-dotenv>=1,<2"]
 
 [dependency-groups]
 dev = ["httpx>=0.28,<1"]
