@@ -1,6 +1,6 @@
 {
   "name": "netease-email",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "Community NetEase mailbox connector with local setup, mail tools and an agent skill",
   "author": {
     "name": "huaiwen",
@@ -14,7 +14,7 @@
   "interface": {
     "displayName": "NetEase Email (Community)",
     "shortDescription": "Connect your own NetEase mailbox after local setup.",
-    "longDescription": "Read and search mail, download attachments, and perform authorized sends, drafts, flag changes and moves through a self-hosted connector.",
+    "longDescription": "Read and search mail, download attachments and check folder counts. With permission, send or draft mail, create folders, change flags and move messages individually or in batches.",
     "developerName": "huaiwen",
     "category": "Productivity",
     "capabilities": [

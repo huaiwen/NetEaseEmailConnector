@@ -14,12 +14,14 @@ from dotenv import load_dotenv
 from pydantic import ValidationError
 
 from .network import public_ip
-from .mail import AttachmentRef, Compose, Draft, Flags, Mailbox, MailError, MessageRef, Move, Search, default_hosts, size_limit
+from .filing import BatchMove, CreateFolder
+from .mail import AttachmentRef, Compose, Draft, Flags, Folder, Mailbox, MailError, MessageRef, Move, Search, default_hosts, size_limit
 
 MODELS = {"list_folders": None, "search_emails": Search, "read_email": MessageRef,
           "download_attachment": AttachmentRef, "send_email": Compose, "save_draft": Draft,
-          "set_flags": Flags, "move_email": Move}
-WRITES = {"send_email", "save_draft", "set_flags", "move_email"}
+          "set_flags": Flags, "move_email": Move, "folder_info": Folder, "create_folder": CreateFolder,
+          "move_emails": BatchMove}
+WRITES = {"send_email", "save_draft", "set_flags", "move_email", "create_folder", "move_emails"}
 
 
 class SetupError(ValueError):

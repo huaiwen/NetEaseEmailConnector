@@ -5,7 +5,7 @@
       "auth": "bearer",
       "bearerTokenEnv": "CONNECTOR_API_TOKEN",
       "directTools": true,
-      "approveTools": ["send_email", "save_draft", "set_flags", "move_email"]
+      "approveTools": ["send_email", "save_draft", "set_flags", "move_email", "create_folder", "move_emails"]
     }
   }
 }

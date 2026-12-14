@@ -1,11 +1,11 @@
 # NetEase Email (Community)
 
-MIT-licensed community plugin by huaiwen, not affiliated with NetEase, OpenAI or xAI. Includes one Agent Skill and eight scoped stdio MCP mail tools. No lifecycle hooks, telemetry, or automatic test sends.
+MIT-licensed community plugin by huaiwen, not affiliated with NetEase, OpenAI or xAI. Includes one Agent Skill and eleven scoped stdio MCP mail tools, including folder counts, server folder creation and verified batch moves. No lifecycle hooks, telemetry, or automatic test sends.
 
 Install uv, then run:
 
 ```sh
-uvx --from 'git+https://github.com/huaiwen/NetEaseEmailConnector.git@v0.2.3' netease-email-connector setup --web
+uvx --from 'git+https://github.com/huaiwen/NetEaseEmailConnector.git@v0.3.0' netease-email-connector setup --web
 ```
 
 The agent can launch setup and prefill the email from conversation; the user enters the authorization code only in the local browser form. Setup tests IMAP/SMTP before saving and automatically tries alternate DNS on connection failure. Advanced settings accept public connection IPs while preserving TLS hostname verification. Setup hides credential entry and stores user-owned configuration in `~/.config/netease-email-connector/.env`, mode 0600, outside the plugin cache. It defaults to read-only. The MCP server starts from the same pinned release. Run `doctor` with the same command prefix to test IMAP/SMTP TLS and login without sending mail.

@@ -1,10 +1,10 @@
 # 网易邮箱连接器
 
-把自己的网易邮箱接入 AI 助手或脚本：搜索收件箱、阅读邮件和下载附件，也可以在明确授权后发送邮件、保存草稿、标记或移动邮件。连接器通过 IMAP/SMTP 直接连接邮箱，同一套操作可通过命令行、本地 MCP（stdio）、远程 MCP（Streamable HTTP）或 HTTP API 调用。
+把自己的网易邮箱接入 AI 助手或脚本：搜索收件箱、阅读邮件和下载附件，也可以在明确授权后发送邮件、保存草稿、创建文件夹、标记或批量移动邮件。连接器通过 IMAP/SMTP 直接连接邮箱，同一套操作可通过命令行、本地 MCP（stdio）、远程 MCP（Streamable HTTP）或 HTTP API 调用。
 
 这是一个**单账号、自托管**的社区项目，与网易、OpenAI、xAI 和 Pi 无隶属关系。安装向导默认只读；不提供共享邮箱服务、多用户隔离或 OAuth 登录。
 
-[下载 v0.2.3](https://github.com/huaiwen/NetEaseEmailConnector/releases/tag/v0.2.3) · [Agent 安装指南](INSTALL.md) · [更新记录](CHANGELOG.md)
+[下载 v0.3.0](https://github.com/huaiwen/NetEaseEmailConnector/releases/tag/v0.3.0) · [Agent 安装指南](INSTALL.md) · [更新记录](CHANGELOG.md)
 
 | 你想怎么用 | 选这条路线 |
 | --- | --- |
@@ -19,7 +19,7 @@
 **让 Agent 安装**：将下面这段话发给能在你电脑上运行命令的 Codex、Pi 或 Grok Build。纯云端对话不能安装本机程序。
 
 ```text
-请按 https://github.com/huaiwen/NetEaseEmailConnector 的 INSTALL.md 安装 v0.2.3，
+请按 https://github.com/huaiwen/NetEaseEmailConnector 的 INSTALL.md 安装 v0.3.0，
 只配置我当前使用的客户端，保留已有设置。先确认邮箱地址和是否需要写入，
 再打开本机 setup --web 页面让我输入网易授权码，不要让我把授权码发到对话里。
 完成后运行 doctor 并确认工具可用；不要发送或修改邮件。
@@ -28,7 +28,7 @@
 **自己安装**：
 
 ```sh
-uv tool install 'git+https://github.com/huaiwen/NetEaseEmailConnector.git@v0.2.3'
+uv tool install 'git+https://github.com/huaiwen/NetEaseEmailConnector.git@v0.3.0'
 netease-email-connector setup --web
 netease-email-connector doctor
 ```
@@ -50,9 +50,12 @@ netease-email-connector tools
 
 `tools` 输出全部工具的 JSON 参数结构，不需要邮箱凭据。CLI 从标准输入读取 JSON；HTTP 把同一个 JSON 对象直接作为请求体，MCP 则包成 `{"request": {...}}`。`list_folders` 没有参数：CLI 可不传输入，HTTP 无需请求体，MCP 参数为 `{}`。
 
+v0.3.0 提供 11 个操作，包含 5 项读取和 6 项写入。使用 `netease-email-connector tools` 可以检查本机可用的工具。
+
 | 工具 | 操作 | 是否写入邮箱 |
 | --- | --- | --- |
 | `list_folders` | 列出文件夹及其标志，用实际返回的名称选择草稿箱、垃圾箱等 | 否 |
+| `folder_info` | 查询邮件数、未读数、UIDVALIDITY、UIDNEXT 和服务器的 UIDPLUS、MOVE 能力 | 否 |
 | `search_emails` | 在指定文件夹按主题、发件人、收件人或全文搜索，支持日期、未读和分页 | 否 |
 | `read_email` | 读取正文、主题等邮件头字段及附件列表，不改变已读状态；HTML 不会渲染 | 否 |
 | `download_attachment` | 使用 `read_email` 返回的 `attachment_id` 取得 Base64 数据 | 否 |
@@ -60,6 +63,23 @@ netease-email-connector tools
 | `save_draft` | 在现有文件夹新建草稿，不覆盖旧草稿，也不发送 | 是 |
 | `set_flags` | 设置或取消已读（`seen`）和星标（`flagged`） | 是 |
 | `move_email` | 移至指定文件夹；移到垃圾箱可恢复，无永久删除工具 | 是 |
+| `create_folder` | 创建服务器文件夹，可指定已有父目录。同一路径已存在时返回 `exists` | 是 |
+| `move_emails` | 核对并移动同一文件夹中的 1–50 封邮件。需要 UIDPLUS，成功返回新旧 UID 对应关系 | 是 |
+
+**跨端整理**。文件夹、邮件位置、已读和星标直接写入网易服务器。能否在某个客户端立即显示取决于其同步设置。此连接器不保存本地标签，也不通过网页私有接口修改标签或来信规则。
+
+`folder_info` 用只读 UID 查询统计 `messages` 和 `unseen`。若服务器汇总值不同，响应会额外保留 `status_messages` 或 `status_unseen` 供核对。移动后看见数字不一致时，先用邮件 UID 核对，不要重复移动。
+
+先用 `list_folders` 确认路径。创建子目录时将父目录放入 `parent`，`name` 仅填最后一级。以下示例假设已有父目录且用户已授权创建子目录。
+
+```sh
+printf '%s' '{"parent":"科研工作","name":"审稿"}' |
+  netease-email-connector call create_folder --confirm-write
+printf '%s' '{"folder":"科研工作/审稿"}' |
+  netease-email-connector call folder_info
+```
+
+调用 `move_emails` 时，从同一批搜索结果的 `ref` 取 `folder`、`uidvalidity` 和不重复的 `uids` 列表。另填 `destination` 以及目标 `folder_info` 返回的 `uidvalidity` 作为 `destination_uidvalidity`。命令行写操作需要 `--confirm-write`。服务端先检查 UIDPLUS 复制回执，再比对邮件头、大小和标志，核对原件未变化后只移除指定原件。批量移动分多步完成，出错时可能已有副本。先重新查询两边的邮件，禁止整批直接重试。
 
 **搜索与读取。** `field` 支持 `SUBJECT`、`FROM`、`TO`、`TEXT`；还可传 `unread_only: true` 或 `since: "2026-01-01"`。结果按 UID 降序排列，`limit` 为 1–30。带关键词的服务端搜索返回空结果时，连接器会在同样过滤条件下扫描一批邮件（主题/地址最多 100 封，全文最多 20 封），并通过 `search_mode` 和 `scanned` 报告这一行为。只要返回 `next_before_uid`，就用它作为下一页的 `before_uid`，即使本页 `messages` 为空。读取、下载附件、标记和移动时，传入搜索结果中 `ref` 的 `folder`、`uid` 和 `uidvalidity`；不要猜 UID，移动后在目标文件夹重新搜索。
 
@@ -82,22 +102,22 @@ netease-email-connector tools
 ### 通用 MCP 与 Skill
 
 - **MCP stdio**：完成邮箱配置后运行 `netease-email-connector mcp-config`，将输出中的 `netease_email` 条目合并到客户端配置，不要覆盖其他服务。输出包含本机 Python 和配置文件路径，不包含密钥。如果客户端可以执行 `uvx`，也可以合并仓库提供的[固定版本模板](examples/mcp.json)。stdio 不使用 HTTP Bearer 鉴权，只向可信本地客户端开放。
-- **Skill**：下载 [Skill ZIP](https://github.com/huaiwen/NetEaseEmailConnector/releases/download/v0.2.3/netease-email-skill.zip)，将解压后的 `netease-email` 目录复制到客户端支持的 Skill 目录（如 `~/.agents/skills/`）。[Skill](plugins/netease-email/skills/netease-email/SKILL.md) 是给 Agent 的操作说明，实际邮件操作由 CLI 执行。
+- **Skill**：下载 [Skill ZIP](https://github.com/huaiwen/NetEaseEmailConnector/releases/download/v0.3.0/netease-email-skill.zip)，将解压后的 `netease-email` 目录复制到客户端支持的 Skill 目录（如 `~/.agents/skills/`）。[Skill](plugins/netease-email/skills/netease-email/SKILL.md) 是给 Agent 的操作说明，实际邮件操作由 CLI 执行。
 
 ### Pi
 
 只需要 Skill 时（Node.js 22.19+），运行以下命令，重启 Pi 后输入 `/skill:netease-email`。这条路线不需要 MCP 适配器。
 
 ```sh
-pi install npm:netease-email-connector@0.2.3
+pi install git:github.com/huaiwen/NetEaseEmailConnector@v0.3.0
 ```
 
-也可使用 `pi install git:github.com/huaiwen/NetEaseEmailConnector@v0.2.3`。如果希望把 8 个邮件操作作为 MCP 工具加载，安装 [pi-mcp-adapter](https://pi.dev/packages/pi-mcp-adapter)（`pi install npm:pi-mcp-adapter`）并重启：
+如果希望把 11 个邮件操作作为 MCP 工具加载，安装 [pi-mcp-adapter](https://pi.dev/packages/pi-mcp-adapter)（`pi install npm:pi-mcp-adapter`）并重启：
 
 - **本地**：用 `mcp-config` 输出的服务条目；若从源码运行，则合并 [stdio 模板](examples/pi-stdio.json)并在启动 Pi 前设置 `NETEASE_CONNECTOR_DIR` 为仓库绝对路径。
 - **远程**：合并 [HTTP 模板](examples/pi-http.json)，从环境提供 `NETEASE_CONNECTOR_URL`（不带尾斜杠或 `/mcp`）和 `CONNECTOR_API_TOKEN`。
 
-将所选条目合并到项目 `.mcp.json`，或全局的 `~/.config/mcp/mcp.json`。仓库模板启用了 `directTools` 和四项写操作的 `approveTools`；使用 `mcp-config` 输出时可按模板补上。输入 `/mcp` 检查连接，必要时运行 `/mcp reconnect netease_email`。审批约束只作用于适配器，不是进程沙箱；需要强制只读时仍应设置 `MAIL_READ_ONLY=true`。
+将所选条目合并到项目 `.mcp.json`，或全局的 `~/.config/mcp/mcp.json`。仓库模板启用了 `directTools` 和六项写操作的 `approveTools`；使用 `mcp-config` 输出时可按模板补上。输入 `/mcp` 检查连接，必要时运行 `/mcp reconnect netease_email`。审批约束只作用于适配器，不是进程沙箱；需要强制只读时仍应设置 `MAIL_READ_ONLY=true`。
 
 ### Codex 与 Grok Build
 
@@ -109,6 +129,8 @@ pi install npm:netease-email-connector@0.2.3
 codex plugin marketplace add https://github.com/huaiwen/NetEaseEmailConnector.git
 codex plugin add netease-email@huaiwen-mail-tools
 ```
+
+已有安装时，先运行 `codex plugin marketplace upgrade huaiwen-mail-tools`，再运行 `codex plugin add netease-email@huaiwen-mail-tools`。用 `codex plugin list --marketplace huaiwen-mail-tools --json` 确认插件版本，并在新会话检查 11 个工具。
 
 **Grok Build**（`--trust` 允许插件运行本地 MCP 和 Skill）：
 
@@ -176,7 +198,7 @@ curl --fail-with-body \
 | `IMAP_HOST`、`SMTP_HOST`、`IMAP_PORT`、`SMTP_PORT` | 覆盖服务器和端口；默认 IMAP 993 / SMTP 465，只支持隐式 TLS，不支持 STARTTLS 或明文 |
 | `MAIL_MAX_MESSAGE_MIB`、`MAIL_MAX_ATTACHMENT_MIB` | 整封 MIME 邮件和解码后单个附件的上限，分别默认为 200 MiB，须为正整数 |
 | `MAIL_DNS_FALLBACK` | 默认 `true`；设为 `false` 禁用公共 DNS 查询，仍可尝试手动指定和系统 DNS 返回的 IP |
-| `MAIL_DOH_ENDPOINTS` | 用逗号分隔的 HTTPS DNS JSON 服务 URL，按顺序查询；默认 `https://8.8.8.8/resolve,https://1.1.1.1/dns-query`（Google、Cloudflare）。URL 不含凭据、查询参数或片段。v0.2.3 仅支持默认服务 |
+| `MAIL_DOH_ENDPOINTS` | 用逗号分隔的 HTTPS DNS JSON 服务 URL，按顺序查询；默认 `https://8.8.8.8/resolve,https://1.1.1.1/dns-query`（Google、Cloudflare）。URL 不含凭据、查询参数或片段 |
 | `IMAP_CONNECT_IP`、`SMTP_CONNECT_IP` | 分别优先尝试一个手动指定的公网 IP；始终使用原主机名验证 TLS |
 
 安装版优先使用已有进程环境变量，其次读取 `--env-file`、`NETEASE_ENV_FILE` 或默认用户配置所选中的文件；不会自动读取当前工作目录的 `.env`，也不会展开值中的 `${...}`。源码版用仓库根目录的 `server.py` 启动时会优先选择同目录的 `.env`（仍可通过显式 `--env-file` 改选）。修改配置后重启 MCP 或 HTTP 进程。
@@ -201,19 +223,19 @@ curl --fail-with-body \
 git clone https://github.com/huaiwen/NetEaseEmailConnector.git
 cd NetEaseEmailConnector
 uv sync --locked
-uv run python -m unittest -v test_connector test_install
+uv run python -m unittest -v test_connector test_install test_filing
 ```
 
 离线测试模拟 IMAP/SMTP，覆盖邮件操作、配置、HTTP 鉴权和 MCP 协议，不需要真实账号，也不会发送邮件。若要从源码启动服务，复制 [`.env.example`](.env.example) 为 `.env`，设权限为 `0600`，填入上述配置（建议显式启用只读），再运行 `uv run python server.py http` 或 `uv run python server.py stdio`。可用 `uv run python -c 'import secrets; print(secrets.token_urlsafe(32))'` 在本机生成密钥。
 
-真实账号检查是单独的操作：`uv run python live_check.py --send-to-self` 会向配置账号自身发送测试邮件并修改测试邮件的状态，不是日常安装步骤。脚本记录测试进度以避免重跑时自动重发。历史真实邮箱验证范围见 [CHANGELOG](CHANGELOG.md)；协议测试通过不等于 ChatGPT、Grok 或 Pi 的实际会话已完成联调。
+用户明确授权自发自收后，可用 `uv run python live_check.py --send-to-self` 对仓库 `.env` 中的账号检查原有 8 项操作。该脚本实际发送一封测试信、创建草稿并记录进度，避免重复发信。新增的 3 项文件夹操作由 `test_filing.py` 提供离线回归测试。
 
 | 路径 | 内容 |
 | --- | --- |
-| [`netease_email/mail.py`](netease_email/mail.py)、[`network.py`](netease_email/network.py) | 邮件操作、参数校验、TLS 与 DNS 回退 |
+| [`netease_email/mail.py`](netease_email/mail.py)、[`filing.py`](netease_email/filing.py)、[`network.py`](netease_email/network.py) | 邮件操作、服务器文件夹与批量移动、TLS 与 DNS 回退 |
 | [`netease_email/cli.py`](netease_email/cli.py)、[`setup_web.py`](netease_email/setup_web.py) | 命令行、配置文件和本机网页向导 |
 | [`netease_email/server.py`](netease_email/server.py)、[`server.py`](server.py) | FastAPI/OpenAPI、MCP SDK 适配及源码启动入口 |
 | [`plugins/`](plugins/)、[`examples/`](examples/) | Skill、插件清单、MCP 和助手配置示例 |
-| [`test_connector.py`](test_connector.py)、[`test_install.py`](test_install.py)、[`live_check.py`](live_check.py) | 离线测试和独立的真实邮箱检查 |
+| [`test_connector.py`](test_connector.py)、[`test_filing.py`](test_filing.py)、[`test_install.py`](test_install.py)、[`live_check.py`](live_check.py) | 离线测试和独立的真实邮箱检查 |
 
 提交问题时请附客户端和 Python 版本、操作系统及脱敏后的错误，不要上传 `.env`、授权码、API 密钥或真实邮件。项目采用 [MIT 许可证](LICENSE)。

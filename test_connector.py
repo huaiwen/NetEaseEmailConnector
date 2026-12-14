@@ -186,7 +186,7 @@ class ConnectorCheck(unittest.TestCase):
         root = Path(__file__).resolve().parent
         for filename in ("pi-stdio.json", "pi-http.json"):
             definition = json.loads((root / "examples" / filename).read_text())["mcpServers"]["netease_email"]
-            self.assertEqual(set(definition["approveTools"]), {"send_email", "save_draft", "set_flags", "move_email"})
+            self.assertEqual(set(definition["approveTools"]), {"send_email", "save_draft", "set_flags", "move_email", "create_folder", "move_emails"})
             self.assertTrue(definition["directTools"])
         async def check():
             params = StdioServerParameters(command=sys.executable, args=[str(root / "server.py"), "stdio"],
@@ -195,7 +195,7 @@ class ConnectorCheck(unittest.TestCase):
                 async with ClientSession(reader, writer) as session:
                     await session.initialize()
                     tools = (await session.list_tools()).tools
-                    self.assertEqual(len(tools), 8)
+                    self.assertEqual(len(tools), 11)
                     self.assertEqual({t.name for t in tools if t.annotations.destructiveHint}, set(definition["approveTools"]))
                     # Fail closed before a real IMAP/SMTP connection can be opened.
                     result = await session.call_tool("send_email", {"request": {"to": ["nobody@example.com"], "subject": "offline check", "text": "never sent"}})
@@ -312,9 +312,12 @@ class ConnectorCheck(unittest.TestCase):
                 self.assertEqual(client.post("/mcp").status_code, 401)
                 self.assertEqual(client.get("/health", headers={"Host": "evil.example"}).status_code, 400)
                 schema = client.get("/openapi.json").json()
-                self.assertEqual(len(schema["paths"]), 8)
+                self.assertEqual(len(schema["paths"]), 11)
                 self.assertTrue(all(len(methods["post"]["description"]) <= 300 for methods in schema["paths"].values()))
                 self.assertTrue(schema["paths"]["/api/send_email"]["post"]["x-openai-isConsequential"])
+                for name in ("create_folder", "move_emails"):
+                    self.assertTrue(schema["paths"]["/api/" + name]["post"]["x-openai-isConsequential"])
+                self.assertFalse(schema["paths"]["/api/folder_info"]["post"]["x-openai-isConsequential"])
                 self.assertFalse(schema["paths"]["/api/read_email"]["post"]["x-openai-isConsequential"])
                 client.headers["Authorization"] = f"Bearer {TOKEN}"
                 self.assertEqual(client.post("/api/search_emails", json={"query": "中文"}).status_code, 200)
@@ -331,7 +334,7 @@ class ConnectorCheck(unittest.TestCase):
                 self.assertEqual(init.status_code, 200, init.text)
                 client.headers["MCP-Protocol-Version"] = init.json()["result"]["protocolVersion"]
                 listed = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()
-                self.assertEqual(len(listed["result"]["tools"]), 8)
+                self.assertEqual(len(listed["result"]["tools"]), 11)
                 result = client.post("/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
                     "name": "read_email", "arguments": {"request": REF}}}).json()
                 self.assertFalse(result["result"].get("isError"), result)
@@ -342,7 +345,7 @@ class ConnectorCheck(unittest.TestCase):
                 self.assertTrue(result["result"]["isError"])
 
             # stdio and HTTP share the exact registered tool schemas.
-            self.assertEqual(len(asyncio.run(mcp.list_tools())), 8)
+            self.assertEqual(len(asyncio.run(mcp.list_tools())), 11)
             self.assertFalse(any(c in {("EXPUNGE",), ("CLOSE",)} for i in FakeIMAP.instances for c in i.calls))
 
 

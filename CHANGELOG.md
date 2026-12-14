@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased
+## v0.3.0 — 2026-12-14
 
+- CLI、MCP 和 HTTP 现在提供 11 个工具。`folder_info` 用只读 UID 查询核对总数和未读数，若与服务器缓存不同会同时返回缓存值。
+- `create_folder` 支持在服务器创建文件夹和子文件夹，重复请求已有路径时返回 `exists`。
+- `move_emails` 在支持 UIDPLUS 的服务器上一次移动同一文件夹内 1–50 封邮件。先核对两端 UIDVALIDITY、复制回执、邮件头、大小和标记，再移出指定原件。遇到延迟只重查状态，失败后需检查源和目标再继续。
+- 修复个别格式异常的地址头导致整页搜索失败的问题。
 - 支持通过 `MAIL_DOH_ENDPOINTS` 配置备用 DNS 服务。为 DoH 预留建连时间，并在单条 DNS 记录无效时继续尝试其他公网 IP。
+
+**升级**　已有 Codex 插件先刷新 `huaiwen-mail-tools` 市场，再安装 `netease-email@huaiwen-mail-tools` 并在新会话确认版本。原邮箱配置可以继续使用。Pi 用户请将 `create_folder` 和 `move_emails` 加入写操作审批列表。
 
 ## v0.2.3 — 2026-10-08
 

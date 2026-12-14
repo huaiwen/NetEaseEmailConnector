@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import threading
+import tomllib
 import unittest
 from http.client import HTTPConnection
 from urllib.parse import urlencode, urlsplit
@@ -19,11 +20,25 @@ from mcp.client.stdio import stdio_client
 
 from netease_email.cli import finish_setup, main, save_config, setup_values
 from netease_email.mail import Mailbox, MailError
-from netease_email import network
+from netease_email import __version__, network
 from netease_email.setup_web import setup_server
 
 
 class InstallCheck(unittest.TestCase):
+    def test_release_versions_and_mcp_pins(self):
+        root = Path(__file__).resolve().parent
+        plugin = root / "plugins" / "netease-email"
+        project = tomllib.loads((root / "pyproject.toml").read_text())
+        self.assertEqual(project["project"]["version"], __version__)
+        for file in (root / "package.json", plugin / ".codex-plugin/plugin.json", plugin / ".grok-plugin/plugin.json"):
+            self.assertEqual(json.loads(file.read_text())["version"], __version__, str(file))
+        for file in (root / "examples/mcp.json", plugin / ".mcp.json"):
+            spec = json.loads(file.read_text())["mcpServers"]["netease_email"]
+            self.assertEqual(spec["command"], "uvx")
+            self.assertEqual(spec["args"], ["--from",
+                             "git+https://github.com/huaiwen/NetEaseEmailConnector.git@v" + __version__,
+                             "netease-email-connector", "stdio"])
+
     @patch("netease_email.cli.Mailbox.check_connection")
     def test_setup_defaults_and_private_form(self, check):
         with tempfile.TemporaryDirectory() as tmp:
@@ -256,7 +271,7 @@ class InstallCheck(unittest.TestCase):
             with patch.dict(os.environ, {}, clear=True), patch("netease_email.cli.Mailbox") as mailbox:
                 with redirect_stdout(io.StringIO()) as out:
                     main(["tools"])
-                self.assertEqual(len(json.loads(out.getvalue())), 8)
+                self.assertEqual(len(json.loads(out.getvalue())), 11)
                 mailbox.assert_not_called()
                 with redirect_stdout(io.StringIO()) as out:
                     main(["--env-file", str(path), "mcp-config"])
@@ -281,7 +296,7 @@ class InstallCheck(unittest.TestCase):
                 async with stdio_client(params) as (reader, writer):
                     async with ClientSession(reader, writer) as session:
                         await session.initialize()
-                        self.assertEqual(len((await session.list_tools()).tools), 8)
+                        self.assertEqual(len((await session.list_tools()).tools), 11)
                         response = await session.call_tool("send_email", {"request": {
                             "to": ["fake@example.com"], "subject": "offline", "text": "never sent"}})
                         self.assertTrue(response.isError)

@@ -10,6 +10,7 @@ import ssl
 from contextlib import contextmanager, suppress
 from datetime import date
 from email import policy
+from email.errors import HeaderParseError
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.utils import format_datetime, make_msgid
@@ -18,6 +19,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from . import __version__
 from .network import IMAP4SSL, SMTPSSL, MailConnectionError, parse_doh_endpoints, public_ip
 
 MIB = 1024 * 1024
@@ -49,6 +51,15 @@ def default_hosts(address):
 
 class MailError(Exception):
     """Safe error text suitable for returning to clients."""
+
+
+def header_text(message, key):
+    """A malformed address on a single message must not break a whole page."""
+    try:
+        return str(message.get(key, ""))
+    except (HeaderParseError, AttributeError, LookupError, ValueError):
+        raw = next((v for k, v in message.raw_items() if k.lower() == key.lower()), "")
+        return " ".join(raw.encode("utf-8", "replace").decode().splitlines())
 
 
 class Input(BaseModel):
@@ -245,7 +256,7 @@ class Mailbox:
             # NetEase may reject SELECT without RFC 2971 ID. imaplib has no public ID method.
             if b"ID" in client.capabilities:
                 imaplib.Commands.setdefault("ID", ("AUTH", "SELECTED"))
-                checked(client._simple_command("ID", '("name" "NetEaseEmailConnector" "version" "0.1.0")'), "ID")
+                checked(client._simple_command("ID", f'("name" "NetEaseEmailConnector" "version" "{__version__}")'), "ID")
             if folder is not None:
                 checked(client.select(quote(encode_folder(folder)), readonly=not write), "SELECT")
                 values = client.response("UIDVALIDITY")[1]
@@ -285,6 +296,18 @@ class Mailbox:
                     client.quit()
         return {"ok": True, "imap": "ok", "smtp": "ok", "read_only": self.read_only,
                 "folder_count": len(folders)}
+
+    def folder_info(self, request):
+        from .filing import folder_info
+        return folder_info(self, request)
+
+    def create_folder(self, request):
+        from .filing import create_folder
+        return create_folder(self, request)
+
+    def move_emails(self, request):
+        from .filing import move_emails
+        return move_emails(self, request)
 
     def list_folders(self):
         with self.connect() as client:
@@ -341,7 +364,7 @@ class Mailbox:
     def summary(self, message, meta, size, folder, uid, validity):
         flags = imaplib.ParseFlags(meta)
         return {"ref": {"folder": folder, "uid": int(uid), "uidvalidity": validity},
-                **{key.replace("-", "_"): str(message.get(key, "")) for key in ("subject", "from", "to", "cc", "date", "message-id", "reply-to")},
+                **{key.replace("-", "_"): header_text(message, key) for key in ("subject", "from", "to", "cc", "date", "message-id", "reply-to")},
                 "flags": [f.decode("ascii", "replace") for f in flags], "size_bytes": size}
 
     def search_emails(self, request: Search):
@@ -379,10 +402,14 @@ class Mailbox:
                 if fallback:
                     if request.field == "TEXT":
                         message, meta, size = self.fetch(client, uid, full=True)
-                        text = "\n".join(str(v) for v in message.values()) + "\n" + "\n".join(
+                        try:
+                            headers_text = "\n".join(str(v) for v in message.values())
+                        except (HeaderParseError, LookupError, AttributeError, ValueError):
+                            headers_text = "\n".join(str(v) for _, v in message.raw_items())
+                        text = headers_text + "\n" + "\n".join(
                             str(part.get_content()) for part in message.walk() if part.get_content_maintype() == "text")
                     else:
-                        text = str(message.get(request.field, ""))
+                        text = header_text(message, request.field)
                     if request.query.casefold() not in text.casefold():
                         continue
                 messages.append(self.summary(message, meta, size, request.folder, uid, client.mailbox_uidvalidity))
